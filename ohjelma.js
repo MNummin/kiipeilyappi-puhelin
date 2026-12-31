@@ -53,7 +53,8 @@ function saneluvihje(o) {
   if (/LÄMMITTELY/.test(o.kategoria)) return "Halutessasi: mitä teit ja miltä tuntui";
   if (/^FYSIIKKA/.test(o.kategoria)) return "Esim. ”kolme kertaa kahdeksan, lisäpaino kymmenen kiloa, viimeinen sarja raskas”";
   if (/^LAJI/.test(o.kategoria)) {
-    if (/repeater|lenkki|kestävyys|anaerob|aerob/.test(o.nimi.toLowerCase())) return "Kesto ja rasitus riittävät. Halutessasi: miltä tuntui";
+    if (/repeater/i.test(o.nimi)) return "Esim. ”neljä sarjaa, puolikrimppi, kakskyt milliä, lisäpaino viisi kiloa, tauot kolme minuuttia, viimeinen sarja jäi neljään”";
+    if (/lenkki|kestävyys|anaerob|aerob/.test(o.nimi.toLowerCase())) return "Kesto ja rasitus riittävät. Halutessasi: miltä tuntui";
     if (/reit|projekt|boulder|voima/.test(s)) return "Esim. ”kutosbee plus, kolme yritystä, meni läpi. Kutosseen projekti, viisi yritystä, ei mennyt”";
   }
   return "Esim. tehdyt liikkeet, toistot ja pitojen kestot";
