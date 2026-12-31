@@ -7,12 +7,12 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Kiipeily">
 <meta name="robots" content="noindex">
+<meta name="theme-color" content="#26332f">
 <title>Kiipeily</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="ikoni-180.png">
 <style>
-:root{color-scheme:light dark;--bg:#f9f9f9;--card:#fff;--ink:#191919;--mute:#666;--line:#ddd;--acc:#1757ac;--onacc:#fff;--bad:#b3292a}
-@media(prefers-color-scheme:dark){:root{--bg:#0b0b0b;--card:#191919;--ink:#efefef;--mute:#a3a3a3;--line:#383838;--acc:#84b9f3;--onacc:#0b0b0b;--bad:#f08a8a}}
+:root{color-scheme:dark;--bg:#26332f;--card:#30403b;--ink:#eef5f2;--mute:#b4c4be;--line:#5a6f68;--acc:#52dfc0;--onacc:#1c2824;--bad:#ffb0a6}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 system-ui,-apple-system,sans-serif;-webkit-text-size-adjust:100%}
 main{max-width:640px;margin:0 auto;padding:calc(16px + env(safe-area-inset-top)) 16px calc(40px + env(safe-area-inset-bottom))}
@@ -30,7 +30,8 @@ button.vaara{color:var(--bad)}
 button.linkki{border:0;background:none;color:var(--acc);padding:8px 0}
 button:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid var(--acc);outline-offset:1px}
 textarea,input{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;min-height:46px}
-textarea{min-height:92px;resize:vertical;display:block}
+textarea{min-height:126px;resize:vertical;display:block}
+::placeholder{color:var(--mute);opacity:.85}
 textarea.iso{min-height:220px}
 label{display:block;font-size:15px;color:var(--mute);margin-top:12px}
 label>*{color:var(--ink);font-size:17px;margin-top:4px}
