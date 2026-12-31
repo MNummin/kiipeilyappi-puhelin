@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="fi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Kiipeily">
+<meta name="robots" content="noindex">
+<title>Kiipeily</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="ikoni-180.png">
+<style>
+:root{color-scheme:light dark;--bg:#f9f9f9;--card:#fff;--ink:#191919;--mute:#666;--line:#ddd;--acc:#1757ac;--onacc:#fff;--bad:#b3292a}
+@media(prefers-color-scheme:dark){:root{--bg:#0b0b0b;--card:#191919;--ink:#efefef;--mute:#a3a3a3;--line:#383838;--acc:#84b9f3;--onacc:#0b0b0b;--bad:#f08a8a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 system-ui,-apple-system,sans-serif;-webkit-text-size-adjust:100%}
+main{max-width:640px;margin:0 auto;padding:calc(16px + env(safe-area-inset-top)) 16px calc(40px + env(safe-area-inset-bottom))}
+h1{font-size:28px;margin:4px 0 16px}
+h2{font-size:20px;margin:28px 0 10px}
+h3{font-size:19px;margin:0}
+p{margin:8px 0}
+.mute{color:var(--mute);font-size:15px}
+.kortti{display:block;width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:0 0 12px}
+button,input,textarea{font:inherit;color:inherit}
+button{min-height:46px;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:8px 16px;cursor:pointer}
+button.kortti b{display:block}
+button.paa{background:var(--acc);color:var(--onacc);border-color:var(--acc);font-weight:600;width:100%}
+button.vaara{color:var(--bad)}
+button.linkki{border:0;background:none;color:var(--acc);padding:8px 0}
+button:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid var(--acc);outline-offset:1px}
+textarea,input{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;min-height:46px}
+textarea{min-height:92px;resize:vertical;display:block}
+textarea.iso{min-height:220px}
+label{display:block;font-size:15px;color:var(--mute);margin-top:12px}
+label>*{color:var(--ink);font-size:17px;margin-top:4px}
+.rivi{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.rivi>*{flex:1}
+.valit{justify-content:space-between}.valit>*{flex:none}
+.rasitus{display:grid;grid-template-columns:repeat(10,1fr);gap:4px;margin-top:4px}
+.rasitus button{padding:0;min-width:0}
+[aria-pressed=true]{background:var(--acc);color:var(--onacc);border-color:var(--acc)}
+summary{cursor:pointer;color:var(--acc);padding:10px 0}
+.ohje{white-space:pre-wrap;overflow-wrap:anywhere;font-size:16px}
+a{color:var(--acc)}
+#viesti{position:fixed;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));max-width:608px;margin:0 auto;background:var(--ink);color:var(--bg);padding:12px 16px;border-radius:10px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main id="main"></main>
+<div id="viesti" role="status" hidden></div>
+<script src="ohjelma.js"></script>
+<script>
+"use strict";
+// Kaikki tiedot ovat puhelimen selaimen muistissa (localStorage). Mitään ei lähetetä verkkoon.
+const AVAIN = "kiipeily";
+const $ = id => document.getElementById(id);
+let tila;
+try { tila = JSON.parse(localStorage.getItem(AVAIN)) || {}; }
+catch (e) {
+  // Rikkinäistä dataa ei kirjoiteta yli ilman kopiota.
+  localStorage.setItem(AVAIN + "-rikki-" + Date.now(), localStorage.getItem(AVAIN));
+  tila = {};
+}
+// Liitetyt treenit, joita ei ole vielä aloitettu: [{nimi, osiot}]. Vanha versio tallensi ne kenttään ohjelma.
+tila.odottavat ||= tila.ohjelma ? tila.ohjelma.treenit.map(t => ({ nimi: treeninNimi(t.osiot), osiot: t.osiot })) : [];
+delete tila.ohjelma;
+tila.treenit ||= [];     // kirjatut treenit
+
+function h(tagi, ominaisuudet, ...lapset) {
+  const e = document.createElement(tagi);
+  for (const [k, v] of Object.entries(ominaisuudet || {})) {
+    if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (k === "value") e.value = v;
+    else if (k.startsWith("aria-")) e.setAttribute(k, v);
+    else if (v === true) e.setAttribute(k, "");
+    else if (v !== false && v != null) e.setAttribute(k, v);
+  }
+  e.append(...lapset.flat().filter(x => x != null && x !== false));
+  return e;
+}
+let viestiajastin;
+function viesti(t) {
+  $("viesti").textContent = t; $("viesti").hidden = false;
+  clearTimeout(viestiajastin); viestiajastin = setTimeout(() => $("viesti").hidden = true, 5000);
+}
+function tallenna() {
+  try { localStorage.setItem(AVAIN, JSON.stringify(tila)); return true; }
+  catch (e) { viesti("Tallennus epäonnistui: puhelimen muisti on täynnä. Vie treenit heti tiedostoon."); return false; }
+}
+function muuta(t) { t.muokattu = new Date().toISOString(); tallenna(); }
+function tunnus() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, "0")).join("");
+}
+function paikallinenPaiva(d = new Date()) {
+  return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
+}
+const nayta = pvm => pvm.split("-").reverse().map(Number).join(".");
+const viemattomat = () => tila.treenit.filter(t => t.loppu && (!t.viety || t.viety < t.muokattu));
+function nakyma(...osat) { $("main").replaceChildren(...osat.flat().filter(Boolean)); scrollTo(0, 0); }
+
+function koti() {
+  const kesken = tila.treenit.filter(t => !t.loppu);
+  const valmiit = tila.treenit.filter(t => t.loppu).sort((a, b) => (b.pvm + b.alku).localeCompare(a.pvm + a.alku));
+  const n = viemattomat().length;
+  nakyma(
+    h("h1", {}, "Kiipeily"),
+    kesken.map(t => h("button", { class: "paa", style: "margin-bottom:12px", onclick: () => treeni(t.id) }, "Jatka: " + t.nimi + " (" + nayta(t.pvm) + ")")),
+    h("h2", {}, "Aloita treeni"),
+    h("button", { class: kesken.length ? "" : "paa", style: "width:100%;margin-bottom:12px", onclick: liitasivu }, "Liitä treeni Coach Toolista"),
+    tila.odottavat.map(o => h("div", { class: "rivi", style: "margin-bottom:12px" },
+      h("button", { class: "kortti", style: "margin:0", onclick: () => aloita(o) }, h("b", {}, o.nimi), h("span", { class: "mute" }, laajuus(o))),
+      h("button", { style: "flex:none", "aria-label": "Poista odottava treeni " + o.nimi, onclick: () => {
+        if (confirm("Poistetaanko odottava treeni " + o.nimi + "?")) { tila.odottavat = tila.odottavat.filter(x => x !== o); tallenna(); koti(); }
+      } }, "✕"))),
+    h("button", { class: "kortti", onclick: () => aloita({ nimi: "Vapaa treeni", osiot: [{ kategoria: "LAJIHARJOITTELU", min: null, nimi: "Projektointi", ohje: "Kiipeä vapaasti valitsemiasi reittejä." }] }) },
+      h("b", {}, "Vapaa treeni"), h("span", { class: "mute" }, "Ilman ohjelmaa, esim. projektointi")),
+    h("h2", {}, "Vie tietokoneelle"),
+    h("p", { class: "mute" }, n ? n + (n === 1 ? " treeni" : " treeniä") + " viemättä. Tiedostoon tulevat aina kaikki treenit, joten se on myös varmuuskopio."
+      : "Ei uusia treenejä vietäväksi."),
+    h("button", { class: n ? "paa" : "", disabled: !valmiit.length, onclick: vie }, "Vie treenit"),
+    h("h2", {}, "Tehdyt treenit"),
+    valmiit.length ? valmiit.map(t => h("button", { class: "kortti", onclick: () => treeni(t.id) }, h("b", {}, nayta(t.pvm) + " " + t.nimi),
+      h("span", { class: "mute" }, [t.kesto && t.kesto + " min", t.rasitus && "rasitus " + t.rasitus + "/10"].filter(Boolean).join(" · "))))
+      : h("p", { class: "mute" }, "Ei vielä treenejä."),
+    h("button", { class: "linkki", onclick: () => $("palautus").click() }, "Palauta treenit viedystä tiedostosta"),
+    h("input", { id: "palautus", type: "file", accept: ".json,.txt,application/json,text/plain", hidden: true, onchange: e => palauta(e.target.files[0]) })
+  );
+}
+
+function laajuus(o) {
+  const min = o.osiot.reduce((n, x) => n + (x.min || 0), 0);
+  return o.osiot.length + (o.osiot.length === 1 ? " harjoite" : " harjoitetta") + (min ? " · " + min + " min" : "");
+}
+
+function liitasivu() {
+  const kentta = h("textarea", { class: "iso", "aria-label": "Treenin sisältö", placeholder: "Liitä päivän treeni tähän" });
+  const tulos = h("div", { "aria-live": "polite" });
+  kentta.addEventListener("input", () => {
+    const luettu = lueOhjelma(kentta.value), yksi = luettu.length === 1;
+    const talteen = () => { tila.odottavat.push(...luettu); return tallenna(); };
+    tulos.replaceChildren(...(luettu.length ? [
+      yksi ? "" : h("p", {}, "Tekstissä on " + luettu.length + " treeniä. Kun aloitat yhden, muut jäävät odottamaan."),
+      ...luettu.map(t => h("div", { class: "kortti", style: "margin-top:16px" }, h("b", {}, t.nimi), h("div", { class: "mute" }, laajuus(t)),
+        t.osiot.map(o => h("div", {}, o.nimi + (o.min ? " (" + o.min + " min)" : ""))),
+        h("button", { class: "paa", style: "margin-top:12px", onclick: () => { if (talteen()) aloita(t); } }, "Aloita nyt"))),
+      h("button", { style: "width:100%", onclick: () => { if (talteen()) { koti(); viesti("Tallennettu odottamaan."); } } }, yksi ? "Tallenna myöhemmäksi" : "Tallenna kaikki myöhemmäksi"),
+    ] : kentta.value.trim() ? [h("p", {}, "Tekstistä ei löytynyt harjoitteita. Kopioi koko harjoitussisältö otsikoineen (esim. ALKULÄMMITTELY, 30 min).")] : []));
+  });
+  nakyma(h("button", { class: "linkki", onclick: koti }, "‹ Takaisin"), h("h1", {}, "Liitä treeni"),
+    h("p", { class: "mute" }, "Kopioi päivän treenin koko sisältö Coach Toolista ja liitä se tähän."), kentta, tulos);
+}
+
+function aloita(o) {
+  const nyt = new Date().toISOString();
+  const t = {
+    id: tunnus(), nimi: o.nimi,
+    pvm: paikallinenPaiva(), alku: nyt, loppu: null, kesto: null, rasitus: null, huomio: "", muokattu: nyt,
+    osiot: o.osiot.map(x => ({ ...x, teksti: "", kesto: null, rasitus: null, tehty: false })),
+  };
+  tila.treenit.push(t);
+  tila.odottavat = tila.odottavat.filter(x => x !== o);
+  if (tallenna()) treeni(t.id);
+}
+
+// Linkit ohjeesta klikattaviksi; muu teksti näytetään sellaisenaan.
+function ohjeteksti(s) {
+  return s.split(/(https:\/\/\S+)/).map((p, i) => i % 2 ? h("a", { href: p, target: "_blank", rel: "noopener" }, "Avaa video") : p);
+}
+function numero(arvo, max) {
+  const n = parseInt(arvo, 10);
+  return Number.isFinite(n) && n > 0 && n <= max ? n : null;
+}
+function rasitusvalinta(kohde, t) {
+  const rivi = h("div", { class: "rasitus", role: "group", "aria-label": "Rasitus 1–10" });
+  const piirra = () => { [...rivi.children].forEach((b, i) => b.setAttribute("aria-pressed", kohde.rasitus === i + 1)); };
+  for (let i = 1; i <= 10; i++) rivi.append(h("button", { type: "button", onclick: () => { kohde.rasitus = kohde.rasitus === i ? null : i; muuta(t); piirra(); } }, i));
+  piirra();
+  return h("div", {}, h("p", { class: "mute", style: "margin:12px 0 0" }, "Rasitus (1 = kevyt, 10 = maksimi)"), rivi);
+}
+function kestokentta(kohde, t, otsikko, suunniteltu) {
+  const k = h("input", { type: "text", inputmode: "numeric", value: kohde.kesto ?? "", placeholder: suunniteltu ? "ohjelmassa " + suunniteltu : "" });
+  k.addEventListener("input", () => { kohde.kesto = numero(k.value, 600); muuta(t); });
+  return [h("label", {}, otsikko, k), k];
+}
+function tekstikentta(kohde, avain, t, ohje, nimi) {
+  const k = h("textarea", { value: kohde[avain], placeholder: ohje, "aria-label": nimi });
+  const talteen = () => { if (k.value !== kohde[avain]) { kohde[avain] = k.value; muuta(t); } };
+  // Sanelu ei aina laukaise input-tapahtumaa heti, joten tallennetaan myös kentästä poistuttaessa.
+  for (const e of ["input", "change", "blur"]) k.addEventListener(e, talteen);
+  return k;
+}
+
+function treeni(id) {
+  const t = tila.treenit.find(x => x.id === id);
+  if (!t) return koti();
+  const pvm = h("input", { type: "date", value: t.pvm, onchange: e => { if (e.target.value) { t.pvm = e.target.value; muuta(t); } } });
+  const [kokonaiskesto] = kestokentta(t, t, "Koko treenin kesto (min)");
+  nakyma(
+    h("button", { class: "linkki", onclick: koti }, "‹ Takaisin"),
+    h("h1", {}, t.nimi),
+    h("label", { style: "margin-bottom:16px" }, "Päivä", pvm),
+    t.osiot.map(o => {
+      const [kesto, kentta] = kestokentta(o, t, "Kesto (min)", o.min);
+      const tehty = h("button", { type: "button", "aria-pressed": o.tehty, onclick: () => {
+        o.tehty = !o.tehty; tehty.setAttribute("aria-pressed", o.tehty); tehty.textContent = o.tehty ? "✓ Tehty" : "Tehty";
+        if (o.tehty && !o.kesto && o.min) { o.kesto = o.min; kentta.value = o.min; }
+        muuta(t);
+      } }, o.tehty ? "✓ Tehty" : "Tehty");
+      return h("section", { class: "kortti" },
+        h("div", { class: "rivi valit" }, h("span", { class: "mute" }, o.kategoria.charAt(0) + o.kategoria.slice(1).toLowerCase() + (o.min ? " · " + o.min + " min" : "")), tehty),
+        h("h3", {}, o.nimi),
+        o.ohje ? h("details", {}, h("summary", {}, "Ohje"), h("div", { class: "ohje" }, ohjeteksti(o.ohje))) : h("p", {}),
+        tekstikentta(o, "teksti", t, saneluvihje(o), "Sanelu: " + o.nimi),
+        kesto, rasitusvalinta(o, t));
+    }),
+    h("button", { onclick: () => {
+      const nimi = (prompt("Harjoitteen nimi", "Projektointi") || "").trim();
+      if (!nimi) return;
+      const y = scrollY;
+      t.osiot.push({ kategoria: "LAJIHARJOITTELU", min: null, nimi, ohje: "", teksti: "", kesto: null, rasitus: null, tehty: false });
+      muuta(t); treeni(id); scrollTo(0, y);
+    } }, "+ Lisää harjoite"),
+    h("h2", {}, "Koko treeni"),
+    h("section", { class: "kortti" }, tekstikentta(t, "huomio", t, "Yleisfiilis, uni, kivut…", "Huomiot koko treenistä"), kokonaiskesto, rasitusvalinta(t, t)),
+    t.loppu ? h("button", { class: "paa", onclick: koti }, "Valmis")
+      : h("button", { class: "paa", onclick: () => {
+        const min = Math.round((Date.now() - Date.parse(t.alku)) / 60000);
+        t.loppu = new Date().toISOString();
+        // Jos treeni unohtui auki, kellosta laskettu kesto olisi väärä, joten se jätetään tyhjäksi.
+        const arvattu = !t.kesto && min > 0 && min <= 300;
+        if (arvattu) t.kesto = min;
+        muuta(t);
+        if (!t.rasitus || arvattu) { treeni(id); scrollTo(0, document.body.scrollHeight); viesti(arvattu ? "Treeni päättyi. Kestoksi merkittiin " + min + " min: korjaa tarvittaessa ja valitse rasitus." : "Treeni päättyi. Valitse vielä koko treenin rasitus."); }
+        else { koti(); viesti("Treeni tallennettu."); }
+      } }, "Lopeta treeni"),
+    h("button", { class: "linkki vaara", onclick: () => {
+      const palaa = !t.loppu && t.nimi !== "Vapaa treeni";
+      if (!confirm(palaa ? "Poistetaanko kirjaukset? Treeni palaa odottaviin treeneihin." : "Poistetaanko treeni puhelimesta? Tätä ei voi perua.")) return;
+      if (palaa) tila.odottavat.push({ nimi: t.nimi, osiot: t.osiot.map(({ kategoria, min, nimi, ohje }) => ({ kategoria, min, nimi, ohje })) });
+      tila.treenit = tila.treenit.filter(x => x.id !== id); tallenna(); koti();
+    } }, "Poista treeni")
+  );
+}
+
+async function vie() {
+  const nyt = new Date().toISOString();
+  const treenit = tila.treenit.filter(t => t.loppu);
+  const sisalto = JSON.stringify({ muoto: "kiipeilyappi", versio: 1, viety: nyt, odottavat: tila.odottavat, treenit }, null, 1);
+  const nimi = "kiipeily-" + paikallinenPaiva();
+  // Kaikki selaimet eivät jaa .json-tiedostoja, joten sama sisältö tarjotaan tarvittaessa .txt-tiedostona.
+  const jaettava = [[".json", "application/json"], [".txt", "text/plain"]].map(([p, tyyppi]) => new File([sisalto], nimi + p, { type: tyyppi }))
+    .find(f => navigator.canShare && navigator.canShare({ files: [f] }));
+  try {
+    if (jaettava) await navigator.share({ files: [jaettava] });
+    else {
+      const a = h("a", { href: URL.createObjectURL(new Blob([sisalto], { type: "application/json" })), download: nimi + ".json" });
+      document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    }
+  } catch (e) {
+    if (e.name !== "AbortError") viesti("Vienti ei onnistunut: " + e.message);
+    return;
+  }
+  treenit.forEach(t => t.viety = nyt); tallenna(); koti();
+  viesti("Treenit viety. Ne säilyvät myös puhelimessa.");
+}
+
+async function palauta(tiedosto) {
+  if (!tiedosto) return;
+  try {
+    const d = JSON.parse(await tiedosto.text());
+    if (d.muoto !== "kiipeilyappi" || !Array.isArray(d.treenit)) throw new Error("tiedosto ei ole tästä äpistä");
+    let n = 0;
+    for (const t of d.treenit) {
+      if (!t.id || !Array.isArray(t.osiot)) continue;
+      const i = tila.treenit.findIndex(x => x.id === t.id);
+      if (i < 0) { tila.treenit.push({ ...t, viety: d.viety }); n++; }
+      else if (tila.treenit[i].muokattu < t.muokattu) { tila.treenit[i] = { ...t, viety: d.viety }; n++; }
+    }
+    if (!tila.odottavat.length && Array.isArray(d.odottavat)) tila.odottavat = d.odottavat;
+    tallenna(); koti(); viesti("Palautettiin " + n + " treeniä.");
+  } catch (e) { viesti("Palautus ei onnistunut: " + e.message); }
+}
+
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+koti();
+</script>
+</body>
+</html>
